@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL Graph Viewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/inter@5.0.15/index.min.css">
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        #mynetwork {
+            width: 100%;
+            height: calc(100vh - 80px);
+            transition: background-color 0.3s ease;
+        }
+        .drop-zone {
+            transition: all 0.3s ease;
+            border: 2px dashed #cbd5e1;
+        }
+        .dark .drop-zone {
+            border-color: #475569;
+        }
+        .drop-zone.dragover {
+            border-color: #6366f1;
+            background-color: rgba(99, 102, 241, 0.1);
+        }
+        .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(4px);
+        }
+        .dark .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.7);
+        }
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            cursor: pointer;
+            padding: 0;
+            overflow: hidden;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch {
+            border: none;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+        }
+        .dark input[type="color"]::-webkit-color-swatch {
+            border: 1px solid #475569;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 transition-colors duration-300">
+
+    <header class="h-20 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between px-6 shadow-sm z-10 transition-colors duration-300">
+        <div class="flex items-center gap-3">
+            <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
+                </svg>
+            </div>
+            <h1 class="text-xl font-bold tracking-tight">SQL Graph Viewer</h1>
+        </div>
+        
+        <div class="flex items-center gap-3">
+            <button id="themeToggle" class="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" title="Toggle Theme">
+                <svg id="sunIcon" class="w-5 h-5 hidden dark:block text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                </svg>
+                <svg id="moonIcon" class="w-5 h-5 block dark:hidden text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+                </svg>
+            </button>
+
+            <button id="settingsBtn" class="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" title="Settings">
+                <svg class="w-5 h-5 text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                </svg>
+            </button>
+
+            <button id="exportBtn" class="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" title="Export PNG">
+                <svg class="w-5 h-5 text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+            </button>
+
+            <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-lg font-medium transition-colors shadow-sm flex items-center gap-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                </svg>
+                <span>Load .db file</span>
+                <input type="file" id="fileInput" accept=".db,.sqlite,.sqlite3" class="hidden">
+            </label>
+        </div>
+    </header>
+
+    <main class="flex-1 relative">
+        <div id="dropZone" class="drop-zone absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/90 dark:bg-slate-900/90 backdrop-blur-sm hidden">
+            <svg class="w-16 h-16 text-indigo-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+            </svg>
+            <p class="text-xl font-semibold text-slate-700 dark:text-slate-200">Drag and drop database file here</p>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-2">Supported formats: .db, .sqlite, .sqlite3</p>
+        </div>
+
+        <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 dark:text-slate-600">
+            <svg class="w-24 h-24 mb-4 opacity-20" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
+            </svg>
+            <p class="text-lg font-medium">Upload a database file to visualize</p>
+        </div>
+
+        <div id="loadingState" class="absolute inset-0 flex flex-col items-center justify-center bg-white dark:bg-slate-900 z-30 hidden">
+            <div class="w-12 h-12 border-4 border-indigo-200 dark:border-indigo-900 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+            <p class="text-slate-600 dark:text-slate-300 font-medium">Analyze database structure...</p>
+        </div>
+
+        <div id="mynetwork" class="hidden"></div>
+    </main>
+
+    <!-- Export Modal -->
+    <div id="exportModal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0" id="exportModalOverlay"></div>
+        <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-slate-800 rounded-xl shadow-2xl p-6 w-80 border border-slate-200 dark:border-slate-700">
+            <h3 class="text-lg font-bold mb-4 text-slate-800 dark:text-white">Export Graph</h3>
+            <div class="space-y-3">
+                <button id="exportWithBg" class="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition-colors">
+                    With Background
+                </button>
+                <button id="exportTransparent" class="w-full py-2.5 px-4 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-800 dark:text-white rounded-lg font-medium transition-colors">
+                    Transparent Background
+                </button>
+                <button id="closeExportModal" class="w-full py-2.5 px-4 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium transition-colors">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="fixed inset-0 z-50 hidden">
+        <div class="modal-overlay absolute inset-0" id="settingsModalOverlay"></div>
+        <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-slate-800 rounded-xl shadow-2xl p-6 w-96 border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto">
+            <h3 class="text-lg font-bold mb-4 text-slate-800 dark:text-white">Graph Settings</h3>
+            
+            <div class="space-y-4" id="settingsList">
+                <!-- Settings will be injected here -->
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-slate-200 dark:border-slate-700">
+                <button id="resetAllSettings" class="w-full py-2.5 px-4 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg font-medium transition-colors">
+                    Reset All to Default
+                </button>
+            </div>
+            
+            <button id="closeSettingsModal" class="w-full mt-3 py-2.5 px-4 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-medium transition-colors">
+                Close
+            </button>
+        </div>
+    </div>
+
+    <script>
+        let network = null;
+        let sqlInstance = null;
+        let nodesDataSet = null;
+        let edgesDataSet = null;
+        let isDarkMode = false;
+
+        const defaultColors = {
+            dbNode: '#4f46e5', dbNodeBorder: '#312e81', dbNodeText: '#ffffff',
+            tableNode: '#f8fafc', tableNodeBorder: '#6366f1', tableNodeText: '#1e293b',
+            colNode: '#ffffff', colNodeBorder: '#10b981', colNodeText: '#064e3b',
+            memberEdge: '#cbd5e1',
+            identicalEdge: '#f43f5e',
+            bg: '#ffffff'
+        };
+
+        const darkColors = {
+            dbNode: '#6366f1', dbNodeBorder: '#818cf8', dbNodeText: '#ffffff',
+            tableNode: '#1e293b', tableNodeBorder: '#6366f1', tableNodeText: '#e2e8f0',
+            colNode: '#0f172a', colNodeBorder: '#34d399', colNodeText: '#a7f3d0',
+            memberEdge: '#475569',
+            identicalEdge: '#fb7185',
+            bg: '#0f172a'
+        };
+
+        let customColors = {};
+
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const emptyState = document.getElementById('emptyState');
+        const loadingState = document.getElementById('loadingState');
+        const networkContainer = document.getElementById('mynetwork');
+        const themeToggle = document.getElementById('themeToggle');
+        const settingsBtn = document.getElementById('settingsBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const exportModal = document.getElementById('exportModal');
+        const settingsModal = document.getElementById('settingsModal');
+
+        function getActiveColors() {
+            const base = isDarkMode ? darkColors : defaultColors;
+            return { ...base, ...customColors };
+        }
+
+        function buildSettingsUI() {
+            const list = document.getElementById('settingsList');
+            list.innerHTML = '';
+            
+            const settings = [
+                { key: 'dbNode', label: 'Database Node' },
+                { key: 'tableNode', label: 'Table Node' },
+                { key: 'colNode', label: 'Column Node' },
+                { key: 'memberEdge', label: 'Membership Edge' },
+                { key: 'identicalEdge', label: 'Identical Name Edge' }
+            ];
+
+            settings.forEach(setting => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between';
+                
+                const label = document.createElement('label');
+                label.className = 'text-sm font-medium text-slate-700 dark:text-slate-300';
+                label.textContent = setting.label;
+                
+                const controls = document.createElement('div');
+                controls.className = 'flex items-center gap-2';
+                
+                const colorInput = document.createElement('input');
+                colorInput.type = 'color';
+                colorInput.value = getActiveColors()[setting.key];
+                colorInput.addEventListener('change', (e) => {
+                    customColors[setting.key] = e.target.value;
+                    updateNetworkColors();
+                });
+                
+                const resetBtn = document.createElement('button');
+                resetBtn.className = 'text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium px-2 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors';
+                resetBtn.textContent = 'Reset';
+                resetBtn.addEventListener('click', () => {
+                    delete customColors[setting.key];
+                    colorInput.value = getActiveColors()[setting.key];
+                    updateNetworkColors();
+                });
+
+                controls.appendChild(colorInput);
+                controls.appendChild(resetBtn);
+                row.appendChild(label);
+                row.appendChild(controls);
+                list.appendChild(row);
+            });
+        }
+
+        function updateNetworkColors() {
+            if (!network || !nodesDataSet || !edgesDataSet) return;
+            const colors = getActiveColors();
+            const nodeUpdates = [];
+            const edgeUpdates = [];
+
+            nodesDataSet.forEach(node => {
+                let newColor = {};
+                let newText = {};
+                if (node.id.startsWith('db_')) {
+                    newColor = { background: colors.dbNode, border: colors.dbNodeBorder };
+                    newText = { color: colors.dbNodeText };
+                } else if (node.id.startsWith('table_')) {
+                    newColor = { background: colors.tableNode, border: colors.tableNodeBorder };
+                    newText = { color: colors.tableNodeText };
+                } else if (node.id.startsWith('col_')) {
+                    newColor = { background: colors.colNode, border: colors.colNodeBorder };
+                    newText = { color: colors.colNodeText };
+                }
+                
+                if (Object.keys(newColor).length > 0) {
+                    nodeUpdates.push({ 
+                        id: node.id, 
+                        color: newColor,
+                        font: { ...node.font, ...newText }
+                    });
+                }
+            });
+
+            edgesDataSet.forEach(edge => {
+                const newColor = edge.label === 'same' ? colors.identicalEdge : colors.memberEdge;
+                edgeUpdates.push({ id: edge.id, color: { color: newColor } });
+            });
+
+            if (nodeUpdates.length > 0) nodesDataSet.update(nodeUpdates);
+            if (edgeUpdates.length > 0) edgesDataSet.update(edgeUpdates);
+            
+            networkContainer.style.backgroundColor = colors.bg;
+            
+            if (isDarkMode) {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+        }
+
+        async function initSQL() {
+            if (!sqlInstance) {
+                sqlInstance = await initSqlJs({
+                    locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+                });
+            }
+            return sqlInstance;
+        }
+
+        function handleFile(file) {
+            if (!file) return;
+            
+            emptyState.classList.add('hidden');
+            loadingState.classList.remove('hidden');
+            networkContainer.classList.add('hidden');
+
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                try {
+                    const uint8Array = new Uint8Array(e.target.result);
+                    const SQL = await initSQL();
+                    const db = new SQL.Database(uint8Array);
+
+                    const tablesRes = db.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+                    
+                    if (!tablesRes.length || tablesRes[0].values.length === 0) {
+                        alert('No tables found in the database.');
+                        loadingState.classList.add('hidden');
+                        emptyState.classList.remove('hidden');
+                        return;
+                    }
+
+                    nodesDataSet = new vis.DataSet();
+                    edgesDataSet = new vis.DataSet();
+                    const columnMap = {};
+                    const colors = getActiveColors();
+
+                    const dbNodeId = `db_${file.name}`;
+                    nodesDataSet.add({
+                        id: dbNodeId,
+                        label: file.name,
+                        shape: 'database',
+                        color: { background: colors.dbNode, border: colors.dbNodeBorder },
+                        font: { size: 16, color: colors.dbNodeText, face: 'Inter, sans-serif', bold: true },
+                        borderWidth: 2,
+                        size: 40
+                    });
+
+                    tablesRes[0].values.forEach(row => {
+                        const tableName = row[0];
+                        const tableNodeId = `table_${tableName}`;
+
+                        nodesDataSet.add({
+                            id: tableNodeId,
+                            label: tableName,
+                            shape: 'box',
+                            color: { background: colors.tableNode, border: colors.tableNodeBorder },
+                            font: { size: 15, color: colors.tableNodeText, face: 'Inter, sans-serif', bold: true },
+                            borderWidth: 2
+                        });
+
+                        edgesDataSet.add({
+                            id: `edge_${dbNodeId}_${tableNodeId}`,
+                            from: dbNodeId,
+                            to: tableNodeId,
+                            color: { color: colors.memberEdge },
+                            width: 2.5,
+                            length: 200
+                        });
+
+                        try {
+                            const pragmaRes = db.exec(`PRAGMA table_info('${tableName.replace(/'/g, "''")}')`);
+                            if (pragmaRes.length > 0) {
+                                pragmaRes[0].values.forEach(colRow => {
+                                    const colName = colRow[1];
+                                    const colNodeId = `col_${tableName}_${colName}`;
+
+                                    nodesDataSet.add({
+                                        id: colNodeId,
+                                        label: colName,
+                                        shape: 'dot',
+                                        color: { background: colors.colNode, border: colors.colNodeBorder },
+                                        font: { 
+                                            size: 13, 
+                                            color: colors.colNodeText, 
+                                            face: 'Inter, sans-serif',
+                                            vadjust: 20
+                                        },
+                                        borderWidth: 2,
+                                        size: 12
+                                    });
+
+                                    edgesDataSet.add({
+                                        id: `edge_${tableNodeId}_${colNodeId}`,
+                                        from: tableNodeId,
+                                        to: colNodeId,
+                                        color: { color: colors.memberEdge },
+                                        length: 120,
+                                        width: 2
+                                    });
+
+                                    if (!columnMap[colName]) {
+                                        columnMap[colName] = [];
+                                    }
+                                    columnMap[colName].push({ nodeId: colNodeId, tableName: tableName });
+                                });
+                            }
+                        } catch (err) {
+                            console.error(`Error reading table ${tableName}:`, err);
+                        }
+                    });
+
+                    let edgeIdCounter = 0;
+                    for (const [colName, occurrences] of Object.entries(columnMap)) {
+                        if (occurrences.length > 1) {
+                            const uniqueTables = [...new Set(occurrences.map(o => o.tableName))];
+                            if (uniqueTables.length > 1) {
+                                for (let i = 0; i < occurrences.length; i++) {
+                                    for (let j = i + 1; j < occurrences.length; j++) {
+                                        if (occurrences[i].tableName !== occurrences[j].tableName) {
+                                            edgesDataSet.add({
+                                                id: `identical_edge_${edgeIdCounter++}`,
+                                                from: occurrences[i].nodeId,
+                                                to: occurrences[j].nodeId,
+                                                color: { color: colors.identicalEdge },
+                                                width: 2.5,
+                                                length: 300,
+                                                label: 'same',
+                                                font: { size: 10, color: colors.identicalEdge, align: 'middle', vadjust: -5 }
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    const data = { nodes: nodesDataSet, edges: edgesDataSet };
+                    const options = {
+                        physics: {
+                            enabled: true,
+                            solver: 'forceAtlas2Based',
+                            forceAtlas2Based: {
+                                gravitationalConstant: -60,
+                                centralGravity: 0.01,
+                                springLength: 100,
+                                springConstant: 0.08,
+                                damping: 0.4,
+                                avoidOverlap: 0.8
+                            },
+                            stabilization: {
+                                enabled: true,
+                                iterations: 300,
+                                updateInterval: 25,
+                                fit: true
+                            }
+                        },
+                        interaction: {
+                            hover: true,
+                            tooltipDelay: 200,
+                            zoomView: true,
+                            dragView: true,
+                            dragNodes: true,
+                            navigationButtons: true,
+                            keyboard: true
+                        },
+                        edges: {
+                            smooth: {
+                                enabled: false
+                            }
+                        }
+                    };
+
+                    if (network !== null) {
+                        network.destroy();
+                        network = null;
+                    }
+                    
+                    network = new vis.Network(networkContainer, data, options);
+                    
+                    network.once("stabilized", function() {
+                        network.fit({
+                            animation: {
+                                duration: 800,
+                                easingFunction: 'easeInOutQuad'
+                            }
+                        });
+                    });
+
+                    loadingState.classList.add('hidden');
+                    networkContainer.classList.remove('hidden');
+
+                } catch (error) {
+                    console.error(error);
+                    alert('Error reading file. Please ensure it is a valid SQLite database.');
+                    loadingState.classList.add('hidden');
+                    emptyState.classList.remove('hidden');
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function exportPNG(transparent) {
+            if (!network) return;
+            
+            const canvas = network.canvas.frame.canvas;
+            const newCanvas = document.createElement('canvas');
+            newCanvas.width = canvas.width;
+            newCanvas.height = canvas.height;
+            const ctx = newCanvas.getContext('2d');
+
+            if (!transparent) {
+                ctx.fillStyle = getActiveColors().bg;
+                ctx.fillRect(0, 0, newCanvas.width, newCanvas.height);
+            }
+
+            ctx.drawImage(canvas, 0, 0);
+            
+            const link = document.createElement('a');
+            link.download = 'sql-graph.png';
+            link.href = newCanvas.toDataURL('image/png');
+            link.click();
+            
+            exportModal.classList.add('hidden');
+        }
+
+        // Event Listeners
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) handleFile(e.target.files[0]);
+        });
+
+        themeToggle.addEventListener('click', () => {
+            isDarkMode = !isDarkMode;
+            updateNetworkColors();
+            buildSettingsUI();
+        });
+
+        settingsBtn.addEventListener('click', () => {
+            buildSettingsUI();
+            settingsModal.classList.remove('hidden');
+        });
+
+        document.getElementById('closeSettingsModal').addEventListener('click', () => {
+            settingsModal.classList.add('hidden');
+        });
+
+        document.getElementById('settingsModalOverlay').addEventListener('click', () => {
+            settingsModal.classList.add('hidden');
+        });
+
+        document.getElementById('resetAllSettings').addEventListener('click', () => {
+            customColors = {};
+            buildSettingsUI();
+            updateNetworkColors();
+        });
+
+        exportBtn.addEventListener('click', () => {
+            if (network) exportModal.classList.remove('hidden');
+        });
+
+        document.getElementById('closeExportModal').addEventListener('click', () => {
+            exportModal.classList.add('hidden');
+        });
+
+        document.getElementById('exportModalOverlay').addEventListener('click', () => {
+            exportModal.classList.add('hidden');
+        });
+
+        document.getElementById('exportWithBg').addEventListener('click', () => exportPNG(false));
+        document.getElementById('exportTransparent').addEventListener('click', () => exportPNG(true));
+
+        // Drag and Drop
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            document.body.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            }, false);
+        });
+
+        document.body.addEventListener('dragenter', () => dropZone.classList.remove('hidden'));
+
+        dropZone.addEventListener('dragleave', (e) => {
+            if (e.target === dropZone) dropZone.classList.add('hidden');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            dropZone.classList.add('hidden');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) handleFile(files[0]);
+        });
+
+        dropZone.addEventListener('dragover', () => dropZone.classList.add('dragover'));
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    </script>
+</body>
+</html>
+
